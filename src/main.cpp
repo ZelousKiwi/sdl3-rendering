@@ -12,12 +12,16 @@
 
 
 
-
+// global vars
 static SDL_Window *window = NULL;
 SDL_GPUDevice* device = NULL;
+
+SDL_GPUShader* vertexShader;
+SDL_GPUShader* fragmentShader; // can potentially removed of global if pipelineinfo func takes them as args 
 SDL_GPUGraphicsPipeline* graphicsPipeline;
 SDL_GPUBuffer* vertexBuff;
 SDL_GPUBuffer* indexBuff;
+SDL_GPUTexture* depthTexture;
 
 int WinWidth = 900;
 int WinHeight = 900;
@@ -27,11 +31,13 @@ struct vertexData{
     SDL_FColor colour;
 };
 
+
 std::vector<Uint16> indices;
 std::vector<vertexData> vertices;
 Uint32 indexBytesize;
 Uint32 vertexByteSize;
 SDL_FColor GREEN = {89.0f/255.0f, 186.0f/255.0f, 89.0f/255.0f,1.0f};
+SDL_FColor BLUE = {121.0f/255.0f, 232.0f/255.0f, 242.0f/255.0f,1.0f};
 
 glm::mat4 projMat;
 glm::mat4 modelMat;
@@ -73,10 +79,10 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
     SDL_ClaimWindowForGPUDevice(device,window);
 
 
-    SDL_GPUShader* vertexShader = loadShader("../shaders/shader.spv.vert"
+    vertexShader = loadShader("../shaders/shader.spv.vert"
         ,SDL_GPU_SHADERSTAGE_VERTEX,1
     );
-    SDL_GPUShader* fragmentShader = loadShader("../shaders/shader.spv.frag"
+    fragmentShader = loadShader("../shaders/shader.spv.frag"
         ,SDL_GPU_SHADERSTAGE_FRAGMENT,0
     );
 
@@ -110,8 +116,10 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
 
     indexBytesize = indices.size() * sizeof(indices[0]);
     vertexByteSize = vertices.size() * sizeof(vertices[0]);
-    
 
+    SDL_GPUTextureCreateInfo depthStnInfo = createDepthstencilInfo();
+    
+    depthTexture = SDL_CreateGPUTexture(device,&depthStnInfo);
 
     SDL_GPUBufferCreateInfo vertInfo = createBufferInfo(SDL_GPU_BUFFERUSAGE_VERTEX,vertexByteSize);
     vertexBuff = SDL_CreateGPUBuffer(device,
@@ -167,7 +175,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
     SDL_GPUVertexBufferDescription vertexBuffdesc{};
     vertexBuffdesc.slot = 0;
     vertexBuffdesc.pitch = sizeof(vertexData);
-    SDL_GPUVertexAttribute vertAttr[] = {
+    static SDL_GPUVertexAttribute vertAttr[] = {
         { 
             0,
             0,
@@ -181,21 +189,17 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
             (Uint32)offsetof(vertexData,colour)
         }
     };
-    SDL_GPUVertexInputState vertInpState{};
+    static SDL_GPUVertexInputState vertInpState{};
     vertInpState.num_vertex_buffers = 1;
     vertInpState.vertex_buffer_descriptions = &vertexBuffdesc;
     vertInpState.num_vertex_attributes = static_cast<Uint32>(std::size(vertAttr));
     vertInpState.vertex_attributes = vertAttr; // possible error recheck 
 
+    SDL_GPUGraphicsPipelineTargetInfo pipTargetInfo = createPipelineTargetInfo(
+        colourTargetDescriptions
+    );
 
-    SDL_GPUGraphicsPipelineCreateInfo pipelineInfo{};
-    pipelineInfo.vertex_shader = vertexShader;
-    pipelineInfo.fragment_shader = fragmentShader;
-    pipelineInfo.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-    pipelineInfo.vertex_input_state = vertInpState;
-    pipelineInfo.target_info.num_color_targets = 1;
-    pipelineInfo.target_info.color_target_descriptions = colourTargetDescriptions;
-
+    SDL_GPUGraphicsPipelineCreateInfo pipelineInfo = createPipelineInfo(vertInpState,pipTargetInfo);
 
 
     graphicsPipeline = SDL_CreateGPUGraphicsPipeline(device,&pipelineInfo);
@@ -231,6 +235,11 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
         projMat = glm::perspective(glm::radians(70.0f), (float)WinWidth/(float)WinHeight,
          0.01f, 1000.0f
         );
+        if (depthTexture) {
+            SDL_ReleaseGPUTexture(device, depthTexture);
+        }
+        SDL_GPUTextureCreateInfo depthStnInfo = createDepthstencilInfo();
+        depthTexture = SDL_CreateGPUTexture(device, &depthStnInfo);
 
     }
     return SDL_APP_CONTINUE;  /* carry on with the program! */
@@ -275,8 +284,11 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         colourTarget.store_op = SDL_GPU_STOREOP_STORE;
         //
         
+        SDL_GPUDepthStencilTargetInfo depthTargetInfo = createDepTargetInfo();
         
-        SDL_GPURenderPass* renderPass = SDL_BeginGPURenderPass(cmdBuffer,&colourTarget,1,NULL);
+        SDL_GPURenderPass* renderPass = SDL_BeginGPURenderPass(cmdBuffer,&colourTarget,1,
+            &depthTargetInfo
+        );
         
         SDL_BindGPUGraphicsPipeline(renderPass,graphicsPipeline);
 
@@ -312,6 +324,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
 /* This function runs once at shutdown. */
 void SDL_AppQuit(void *appstate, SDL_AppResult result)
 {
+    SDL_ReleaseGPUTexture(device, depthTexture);
     SDL_ReleaseGPUBuffer(device, vertexBuff);
     SDL_ReleaseGPUBuffer(device,indexBuff);
     SDL_ReleaseGPUGraphicsPipeline(device, graphicsPipeline);
@@ -341,6 +354,55 @@ SDL_GPUShader* loadShader(const char* shaderPath, SDL_GPUShaderStage shaderStage
     SDL_free(shaderBin);
 
     return crShad;
+}
+SDL_GPUGraphicsPipelineTargetInfo createPipelineTargetInfo(SDL_GPUColorTargetDescription colDesc[1]){
+    SDL_GPUGraphicsPipelineTargetInfo tarInf{};
+    tarInf.color_target_descriptions = colDesc;
+    tarInf.num_color_targets = 1;
+    tarInf.has_depth_stencil_target = true;
+    tarInf.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D24_UNORM;
+    return tarInf;
+}
+SDL_GPUGraphicsPipelineCreateInfo createPipelineInfo(SDL_GPUVertexInputState vertinp,
+     SDL_GPUGraphicsPipelineTargetInfo tarInfo
+    ){
+    SDL_GPUGraphicsPipelineCreateInfo pipInfo{};
+    pipInfo.vertex_shader = vertexShader;
+    pipInfo.fragment_shader = fragmentShader;
+    pipInfo.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pipInfo.vertex_input_state = vertinp;
+    pipInfo.depth_stencil_state = createDepthStencilState();
+    pipInfo.target_info = tarInfo;
+    pipInfo.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    pipInfo.rasterizer_state.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;
+
+    return pipInfo;
+
+}
+SDL_GPUTextureCreateInfo createDepthstencilInfo(){
+    SDL_GPUTextureCreateInfo dpt{};
+    dpt.format = SDL_GPU_TEXTUREFORMAT_D24_UNORM;
+    dpt.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+    dpt.width = (Uint32)WinWidth;
+    dpt.height = (Uint32)WinHeight;
+    dpt.layer_count_or_depth = 1;
+    dpt.num_levels = 1;
+    return dpt;
+}
+SDL_GPUDepthStencilTargetInfo createDepTargetInfo(){
+    SDL_GPUDepthStencilTargetInfo dptTInf{};
+    dptTInf.texture = depthTexture;
+    dptTInf.load_op = SDL_GPU_LOADOP_CLEAR;
+    dptTInf.clear_depth = 1;
+    dptTInf.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    return dptTInf;
+}
+SDL_GPUDepthStencilState createDepthStencilState(){
+    SDL_GPUDepthStencilState dep{};
+    dep.enable_depth_test = true;
+    dep.enable_depth_write = true;
+    dep.compare_op = SDL_GPU_COMPAREOP_LESS;
+    return dep;
 }
 SDL_GPUBufferCreateInfo createBufferInfo(SDL_GPUBufferUsageFlags usg, Uint32 sz){
     SDL_GPUBufferCreateInfo buffInfo{};
@@ -377,10 +439,10 @@ void boxAt(float x, float y, float z , float side){
     vertices.push_back({{x-side/2, y-side/2, z+side/2},GREEN});
     vertices.push_back({{x+side/2, y-side/2, z+side/2},GREEN});
 
-    vertices.push_back({{x+side/2, y+side/2, z-side/2},GREEN});
-    vertices.push_back({{x-side/2, y+side/2, z-side/2},GREEN});
-    vertices.push_back({{x-side/2, y-side/2, z-side/2},GREEN});
-    vertices.push_back({{x+side/2, y-side/2, z-side/2},GREEN});
+    vertices.push_back({{x+side/2, y+side/2, z-side/2},BLUE});
+    vertices.push_back({{x-side/2, y+side/2, z-side/2},BLUE});
+    vertices.push_back({{x-side/2, y-side/2, z-side/2},BLUE});
+    vertices.push_back({{x+side/2, y-side/2, z-side/2},BLUE});
 
     for (Uint16 num : baseIndex) {
         indices.push_back(num + indexOffset);
