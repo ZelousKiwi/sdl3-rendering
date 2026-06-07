@@ -36,12 +36,10 @@ add_dependencies(render shaders)
 
 
 target_include_directories(render PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/../external/SDL3-3.4.4/x86_64-w64-mingw32/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/../external
+    ${CMAKE_CURRENT_SOURCE_DIR}/external
     ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders
 )
 
 target_link_libraries(render PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../external/SDL3-3.4.4/x86_64-w64-mingw32/lib/libSDL3.dll.a
+    ${CMAKE_CURRENT_SOURCE_DIR}/external/lib/libSDL3.dll.a
 )

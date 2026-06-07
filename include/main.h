@@ -2,6 +2,7 @@
 #include <vector>
 
 void boxAt(float x, float y, float z , float side);
+void updateCamera(float dt);
 SDL_GPUShader* loadShader(const char* shaderPath, SDL_GPUShaderStage shaderStage,Uint32 uniBuff);
 
 SDL_GPUGraphicsPipelineTargetInfo createPipelineTargetInfo(SDL_GPUColorTargetDescription colDesc[1]);

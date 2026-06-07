@@ -1,4 +1,4 @@
-#define SDL_MAIN_USE_CALLBACKS 1  /* use the callbacks instead of main() */
+#define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include "main.h"
@@ -8,7 +8,7 @@
 #include <vector>
 #include <cstring>
 #include <cstddef>
-// #include "objHandle.h"
+#include <unordered_map>
 
 
 
@@ -40,7 +40,33 @@ SDL_FColor GREEN = {89.0f/255.0f, 186.0f/255.0f, 89.0f/255.0f,1.0f};
 SDL_FColor BLUE = {121.0f/255.0f, 232.0f/255.0f, 242.0f/255.0f,1.0f};
 
 glm::mat4 projMat;
+glm::mat4 viewMat;
 glm::mat4 modelMat;
+
+float moveSpeed = 5.0f;
+float sensitivity = 0.4;
+bool toggleCamera = false;
+glm::vec2 mouseMove = {0,0};
+glm::vec3 upDir = glm::vec3(0.0f, 1.0f, 0.0f);
+
+struct Camera{
+    glm::vec3 pos;
+    glm::vec3 center;
+};
+struct Look{
+    float yaw;
+    float pitch;
+};
+Look look{
+    0.0f,
+    0.0f
+};
+Camera camera{
+    {3,3,3},
+    {0,0,0}
+};
+std::unordered_map<SDL_Scancode, bool> keyDown;
+
 
 glm::vec3 roationAxis(0.0f,1.0f,0.0f);
 float rotateAngle = 0.0f;
@@ -64,7 +90,7 @@ Uint64 lastTicks = SDL_GetTicks();
 
 
 
-/* This function runs once at startup. */
+
 SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
 {
 
@@ -78,6 +104,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
     device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,true,NULL);
     SDL_ClaimWindowForGPUDevice(device,window);
 
+    // bool success = SDL_SetWindowRelativeMouseMode(window, true);
 
     vertexShader = loadShader("../shaders/shader.spv.vert"
         ,SDL_GPU_SHADERSTAGE_VERTEX,1
@@ -87,26 +114,6 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
     );
 
 
-
-    // vertices = {
-    //     {{-0.5f,  0.5f,  0.5f}, {1.0f, 0.0f, 0.0f, 1.0f}}, // Top-Left  (0)
-    //     {{ 0.5f,  0.5f,  0.5f}, {0.0f, 1.0f, 0.0f, 1.0f}}, // Top-Right (1)
-    //     {{ 0.5f, -0.5f,  0.5f}, {0.0f, 0.0f, 1.0f, 1.0f}}, // Bottom-Right (2)
-    //     {{-0.5f, -0.5f,  0.5f}, {1.0f, 1.0f, 0.0f, 1.0f}}, // Bottom-Left  (3)
-    //     // Back face
-    //     {{-0.5f,  0.5f, -0.5f}, {1.0f, 0.0f, 1.0f, 1.0f}}, // Top-Left  (4)
-    //     {{ 0.5f,  0.5f, -0.5f}, {0.0f, 1.0f, 1.0f, 1.0f}}, // Top-Right (5)
-    //     {{ 0.5f, -0.5f, -0.5f}, {1.0f, 1.0f, 1.0f, 1.0f}}, // Bottom-Right (6)
-    //     {{-0.5f, -0.5f, -0.5f}, {0.0f, 0.0f, 0.0f, 1.0f}}
-    // };
-    // indices = {
-    //     0, 1, 2,  2, 3, 0, // Front
-    //     1, 5, 6,  6, 2, 1, // Right
-    //     5, 4, 7,  7, 6, 5, // Back
-    //     4, 0, 3,  3, 7, 4, // Left
-    //     4, 5, 1,  1, 0, 4, // Top
-    //     3, 2, 6,  6, 7, 3  // Bottom
-    // };
     boxAt(0,0,0,1);
 
     if(indices.size() == 0 || vertices.size() == 0){
@@ -214,7 +221,6 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
      0.01f, 1000.0f
     );
 
-
     return SDL_APP_CONTINUE;
 }
 
@@ -224,11 +230,11 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
 
 
 
-/* This function runs when a new event (mouse input, keypresses, etc) occurs. */
+
 SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
 {
     if (event->type == SDL_EVENT_QUIT) {
-        return SDL_APP_SUCCESS;  /* end the program, reporting success to the OS. */
+        return SDL_APP_SUCCESS;
     }
     if(event->type == SDL_EVENT_WINDOW_RESIZED){
         SDL_GetWindowSize(window, &WinWidth, &WinHeight);
@@ -240,9 +246,23 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
         }
         SDL_GPUTextureCreateInfo depthStnInfo = createDepthstencilInfo();
         depthTexture = SDL_CreateGPUTexture(device, &depthStnInfo);
-
     }
-    return SDL_APP_CONTINUE;  /* carry on with the program! */
+    if (event->type == SDL_EVENT_KEY_DOWN) {
+        keyDown[event->key.scancode] = true;
+        if (event->key.scancode == SDL_SCANCODE_Q && !event->key.repeat) {
+            toggleCamera = !toggleCamera;
+        }
+    }
+    if(event->type == SDL_EVENT_KEY_UP){
+        keyDown[event->key.scancode] = false;
+    }
+    if(event->type == SDL_EVENT_MOUSE_MOTION){
+        mouseMove.x += event->motion.xrel;
+        mouseMove.y += event->motion.yrel;
+    }
+
+
+    return SDL_APP_CONTINUE;
 }
 
 
@@ -251,7 +271,6 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
 
 
 
-/* This function runs once per frame, and is the heart of the program. */
 SDL_AppResult SDL_AppIterate(void *appstate)
 {
     Uint64 newTicks = SDL_GetTicks();
@@ -268,11 +287,13 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     modelMat =  glm::translate(glm::mat4(1.0f),glm::vec3(0.0f, 0.0f, -5.0f)) * 
                 glm::rotate(glm::mat4(1.0f),rotateAngle,roationAxis
     );
-
-
+    updateCamera(deltaTime);
+    mouseMove = {0,0};
     
+    viewMat = glm::lookAt(camera.pos,camera.center,{0,1,0});
+
     UBO ubo;
-    ubo.mvp = projMat * modelMat;
+    ubo.mvp = projMat * viewMat * modelMat;
     
     if(swapChainTexture != NULL)
     {
@@ -310,7 +331,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
 
     SDL_SubmitGPUCommandBuffer(cmdBuffer);
 
-    return SDL_APP_CONTINUE;  /* carry on with the program! */
+    return SDL_APP_CONTINUE;
 }
 
 
@@ -321,7 +342,6 @@ SDL_AppResult SDL_AppIterate(void *appstate)
 
 
 
-/* This function runs once at shutdown. */
 void SDL_AppQuit(void *appstate, SDL_AppResult result)
 {
     SDL_ReleaseGPUTexture(device, depthTexture);
@@ -330,7 +350,6 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
     SDL_ReleaseGPUGraphicsPipeline(device, graphicsPipeline);
     SDL_DestroyGPUDevice(device);
     SDL_DestroyWindow(window);
-    /* SDL will clean up the window/renderer for us. */
 }
 
 
@@ -372,6 +391,7 @@ SDL_GPUGraphicsPipelineCreateInfo createPipelineInfo(SDL_GPUVertexInputState ver
     pipInfo.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     pipInfo.vertex_input_state = vertinp;
     pipInfo.depth_stencil_state = createDepthStencilState();
+    pipInfo.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_BACK;
     pipInfo.target_info = tarInfo;
     pipInfo.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
     pipInfo.rasterizer_state.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;
@@ -427,6 +447,44 @@ SDL_GPUBufferBinding createBuffBind(SDL_GPUBuffer* buff, Uint32 off){
     buffBind.buffer = buff;
     buffBind.offset = off;
     return buffBind;
+}
+
+void updateCamera(float dt){
+    glm::vec2 moveInp = {0,0};
+    if(keyDown[SDL_SCANCODE_W]) moveInp.y = 1;
+    else if(keyDown[SDL_SCANCODE_S]) moveInp.y = -1;
+    if(keyDown[SDL_SCANCODE_A]) moveInp.x = -1;
+    else if(keyDown[SDL_SCANCODE_D]) moveInp.x = 1;
+    // std::cout << "[" << mouseMove.x << "," << mouseMove.y << "]" << std::endl;
+
+    glm::mat3 lookMat = glm::mat3(1.0f);
+    if(toggleCamera == true){
+
+        glm::vec2 lookInp = mouseMove * sensitivity;
+        look.yaw = glm::mod(look.yaw - lookInp.x, 360.0f);
+        look.pitch = look.pitch - lookInp.y;
+        if (look.pitch > 89.0f)  look.pitch = 89.0f;
+        if (look.pitch < -89.0f) look.pitch = -89.0f;
+
+    }
+    glm::mat4 tempLookMat = glm::mat4(1.0f);
+    tempLookMat = glm::rotate(tempLookMat, glm::radians(look.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
+    tempLookMat = glm::rotate(tempLookMat, glm::radians(look.pitch), glm::vec3(1.0f, 0.0f, 0.0f));
+
+    lookMat = glm::mat3(tempLookMat);
+    
+    glm::vec3 forward = lookMat * glm::vec3(0.0f, 0.0f, -1.0f);
+    glm::vec3 right   = lookMat * glm::vec3(1.0f, 0.0f, 0.0f);
+
+    glm::vec3 moveDir = forward * moveInp.y + right * moveInp.x;
+    glm::vec3 normMov =  glm::normalize(moveDir);
+    if (glm::any(glm::isnan(normMov))) {
+        normMov = glm::vec3(0.0f);
+    }
+    glm::vec3 motion = normMov * moveSpeed * dt;
+
+    camera.pos += motion;
+    camera.center = camera.pos + forward;
 }
 
 
