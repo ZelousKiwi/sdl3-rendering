@@ -47,8 +47,13 @@ ninja
 
 ./render.exe
 ```
+# demo
+
+wasd to move  
+'Q' to toggle pan  
+![demo](demo/demo1.gif)  
 
 # Resources and refferences
 
-sdl3 gpu tutorial by nadako (yt)
-sdl3 wiki tutorials https://wiki.libsdl.org/SDL3/Tutorials
+sdl3 gpu tutorial by nadako (yt)  
+sdl3 wiki tutorials https://wiki.libsdl.org/SDL3/Tutorials  
